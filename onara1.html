@@ -49,20 +49,26 @@
     #nicknameOverlay {
       position: absolute;
       left: 50%;
-      top: 56%;
+      top: 53%;
       transform: translate(-50%, -50%);
       display: none;
+      flex-direction: column;
       align-items: center;
-      gap: 6px;
-      background: rgba(15, 15, 25, 0.95);
+      gap: 4px;
+      background: rgba(15, 15, 25, 0.96);
       border: 2px solid #ffd700;
       padding: 6px 10px;
       border-radius: 6px;
       z-index: 10;
-      max-width: 92vw;
+      max-width: 94vw;
+    }
+    #nicknameRow {
+      display: flex;
+      align-items: center;
+      gap: 6px;
     }
     #nicknameInput {
-      width: 150px;
+      width: 145px;
       padding: 5px 8px;
       font-family: 'DotGothic16', sans-serif;
       font-size: 14px;
@@ -87,6 +93,7 @@
       border: none;
       border-radius: 4px;
       cursor: pointer;
+      white-space: nowrap;
     }
     #nicknameSaveBtn:active {
       opacity: 0.8;
@@ -94,7 +101,8 @@
     #nicknameStatus {
       font-size: 12px;
       color: #ffd700;
-      white-space: nowrap;
+      min-height: 16px;
+      text-align: center;
     }
   </style>
 </head>
@@ -104,31 +112,50 @@
 
     <!-- ゲームオーバー時に表示するニックネーム入力バー -->
     <div id="nicknameOverlay">
-      <span style="color:#ffd700; font-size:13px; white-space:nowrap;">名前:</span>
-      <input id="nicknameInput" type="text" maxlength="10" placeholder="ニックネーム" autocomplete="off">
-      <button id="nicknameSaveBtn" type="button">保存</button>
-      <span id="nicknameStatus"></span>
+      <div id="nicknameRow">
+        <span style="color:#ffd700; font-size:13px; white-space:nowrap;">名前:</span>
+        <input id="nicknameInput" type="text" maxlength="10" placeholder="ニックネーム" autocomplete="off">
+        <button id="nicknameSaveBtn" type="button">保存</button>
+      </div>
+      <div id="nicknameStatus"></div>
     </div>
   </div>
 
   <script>
+    // =========================================================================
+    
+    // =========================================================================
+    // =========================================================================
+    // ★ ここにあなたの Supabase 設定を入れてください ★
+    // =========================================================================
+    const SUPABASE_URL = 'https://yjfucuapydjauggmwnpm.supabase.co';
+    const SUPABASE_ANON_KEY = 'sb_publishable_3qQ1cEscO8tOJ9fFVvZxhQ_Qdsqh7U1';
+    const WORLD_RANKING_TABLE = 'world_rankings';
+
+    function isSupabaseConfigured() {
+      return (
+        SUPABASE_URL &&
+        !SUPABASE_URL.includes('YOUR_PROJECT_ID') &&
+        SUPABASE_ANON_KEY &&
+        !SUPABASE_ANON_KEY.includes('YOUR_SUPABASE_ANON_KEY')
+      );
+    }
+
     const canvas = document.getElementById('gameCanvas');
     const ctx = canvas.getContext('2d');
     ctx.imageSmoothingEnabled = false;
 
     const GAME_FONT = '"DotGothic16", "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif';
 
-    // ニックネームUI要素
     const nicknameOverlay = document.getElementById('nicknameOverlay');
     const nicknameInput = document.getElementById('nicknameInput');
     const nicknameSaveBtn = document.getElementById('nicknameSaveBtn');
     const nicknameStatus = document.getElementById('nicknameStatus');
 
     // 1. ゲームの状態管理
-    let gameState = 'START'; // 'START' または 'PLAYING'
-    let playPhase = 'DIALOGUE'; // 'DIALOGUE' / 'ENDLESS_SUKASHI' / 'GAME_OVER'
+    let gameState = 'START';
+    let playPhase = 'DIALOGUE';
 
-    // 画面遷移フェード状態：'NONE' / 'FADE_OUT' / 'FADE_IN'
     let fadePhase = 'NONE';
     let fadeAlpha = 0;
     const fadeSpeed = 0.04;
@@ -215,111 +242,266 @@
       };
     }
 
-    // 5. ニックネーム＆スコア＆ランキング管理（1回成功＝1スコア、localStorage保存）
-    const RANKING_STORAGE_KEY = 'onara_densetsu_ranking_v1';
+    // =========================================================================
+    // 5. 下ネタ・不適切ワード ブロック機能
+    // =========================================================================
+    const BLOCKED_WORDS = [
+      'うんこ', 'うんち', 'ちんこ', 'ちんちん', 'まんこ', 'おまんこ', 'おちんちん',
+      'おっぱい', 'ちっぱい', 'けつ', 'あなる', 'セックス', 'せっくす', 'えっち',
+      'エッチ', 'やめる', 'ふぇら', 'フェラ', 'ぱいずり', 'パイズリ', 'きんたま',
+      'たまきん', '射精', '中出し', 'オナニー', 'おなにー', '自慰', 'じい',
+      'sex', 'porn', 'xxx', 'dick', 'cock', 'pussy', 'boob', 'tits', 'ass',
+      'fuck', 'shit', 'bitch', 'anal', 'cum', 'hentai', 'バカ', 'ばか', 'アホ',
+      'あほ', '死ね', 'しね', '殺す', 'ころす', 'カス', 'かす', 'クズ', 'くず',
+      '池沼', 'きちがい', 'ガイジ', 'がいじ', '障害', 'ホモ', 'レズ', 'ビッチ'
+    ];
+
+    function normalizeForProfanityCheck(str) {
+      return str
+        .toLowerCase()
+        .replace(/[\s\u3000・＿_ー\-‐‑–—～〜!！?？。、.,＊*#＃$＄%％&＆@＠+＋=＝/／\\＼|｜^＾`´'"'()（）\[\]【】{}｛}<>＜>：:；;]/g, '')
+        .replace(/[ァ-ヶ]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0x60));
+    }
+
+    function checkNicknameAllowed(rawName) {
+      const trimmed = (rawName || '').trim();
+      if (!trimmed) {
+        return { ok: false, reason: 'ニックネームを入力してください' };
+      }
+      const sliced = trimmed.slice(0, 10);
+      const normalized = normalizeForProfanityCheck(sliced);
+
+      for (const word of BLOCKED_WORDS) {
+        const normWord = normalizeForProfanityCheck(word);
+        if (normWord && normalized.includes(normWord)) {
+          return { ok: false, reason: '下ネタ・不適切な言葉は使えません！' };
+        }
+      }
+      return { ok: true, value: sliced };
+    }
+
+    // =========================================================================
+    // 6. プレイヤーID・自己ベスト・世界ランキング管理
+    // =========================================================================
+    const PLAYER_ID_KEY = 'onara_densetsu_player_id_v1';
+    const PERSONAL_BEST_KEY = 'onara_densetsu_personal_best_v1';
     const NICKNAME_STORAGE_KEY = 'onara_densetsu_nickname_v1';
+    const RANKING_CACHE_KEY = 'onara_densetsu_world_ranking_cache_v1';
     const MAX_RANKING_COUNT = 5;
 
+    function getOrCreatePlayerId() {
+      try {
+        let id = localStorage.getItem(PLAYER_ID_KEY);
+        if (!id) {
+          id = 'p_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10);
+          localStorage.setItem(PLAYER_ID_KEY, id);
+        }
+        return id;
+      } catch (e) {
+        return 'p_session_' + Math.random().toString(36).slice(2, 10);
+      }
+    }
+
+    let playerId = getOrCreatePlayerId();
     let currentNickname = loadNickname();
+    let personalBestScore = loadPersonalBest();
+    let personalBestReached = 1;
     let score = 0;
     let missCount = 0;
     const MAX_MISSES = 5;
-    let rankingList = loadRanking();
-    let currentRunRecordId = null;
+    let rankingList = loadCachedRanking();
+    let isLoadingRanking = false;
+    let rankingNotice = '';
 
     nicknameInput.value = currentNickname;
 
     function loadNickname() {
       try {
         const saved = localStorage.getItem(NICKNAME_STORAGE_KEY);
-        return saved && saved.trim() ? saved.trim().slice(0, 10) : 'ゲスト';
-      } catch (e) {
-        return 'ゲスト';
-      }
-    }
-
-    function saveNickname(name) {
-      const cleanName = (name || '').trim().slice(0, 10) || 'ゲスト';
-      currentNickname = cleanName;
-      nicknameInput.value = cleanName;
-      try {
-        localStorage.setItem(NICKNAME_STORAGE_KEY, cleanName);
-      } catch (e) {
-        // ストレージ制限時はメモリのみで保持
-      }
-
-      if (currentRunRecordId !== null) {
-        const target = rankingList.find(r => r.id === currentRunRecordId);
-        if (target) {
-          target.name = cleanName;
-          saveRankingToStorage(rankingList);
+        if (saved) {
+          const check = checkNicknameAllowed(saved);
+          if (check.ok) return check.value;
         }
-      }
-      nicknameStatus.textContent = `「${cleanName}」で保存済み`;
+      } catch (e) {}
+      return 'ゲスト';
     }
 
-    function loadRanking() {
+    function loadPersonalBest() {
       try {
-        const raw = localStorage.getItem(RANKING_STORAGE_KEY);
+        const raw = localStorage.getItem(PERSONAL_BEST_KEY);
+        if (!raw) return 0;
+        const parsed = JSON.parse(raw);
+        personalBestReached = Number(parsed.reached) || 1;
+        return Number(parsed.bestScore) || 0;
+      } catch (e) {
+        return 0;
+      }
+    }
+
+    function savePersonalBestToStorage(best, reached) {
+      personalBestScore = best;
+      personalBestReached = reached;
+      try {
+        localStorage.setItem(PERSONAL_BEST_KEY, JSON.stringify({
+          bestScore: best,
+          reached: reached
+        }));
+      } catch (e) {}
+    }
+
+    function loadCachedRanking() {
+      try {
+        const raw = localStorage.getItem(RANKING_CACHE_KEY);
         if (!raw) return [];
         const parsed = JSON.parse(raw);
-        if (!Array.isArray(parsed)) return [];
-        return parsed.map((item, idx) => ({
-          id: item.id || `legacy_${idx}_${item.ts || 0}`,
-          name: item.name || 'ゲスト',
-          score: Number(item.score) || 0,
-          reached: Number(item.reached) || 1,
-          date: item.date || '12/9',
-          ts: Number(item.ts) || 0
-        }));
+        return Array.isArray(parsed) ? parsed : [];
       } catch (e) {
         return [];
       }
     }
 
-    function saveRankingToStorage(list) {
+    function saveCachedRanking(list) {
       try {
-        localStorage.setItem(RANKING_STORAGE_KEY, JSON.stringify(list));
-      } catch (e) {
-        // ストレージ制限時はメモリ上の配列のみで動作
+        localStorage.setItem(RANKING_CACHE_KEY, JSON.stringify(list));
+      } catch (e) {}
+    }
+
+    async function fetchWorldRanking() {
+      if (!isSupabaseConfigured()) {
+        rankingNotice = '※ Supabase未設定のためローカル表示中';
+        return;
+      }
+      isLoadingRanking = true;
+      try {
+        const url = `${SUPABASE_URL}/rest/v1/${WORLD_RANKING_TABLE}?select=player_id,nickname,best_score,reached,updated_date,updated_at&order=best_score.desc,updated_at.asc&limit=${MAX_RANKING_COUNT}`;
+        const res = await fetch(url, {
+          headers: {
+            'apikey': SUPABASE_ANON_KEY,
+            'Authorization': `Bearer ${SUPABASE_ANON_KEY}`
+          }
+        });
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+        const rows = await res.json();
+        rankingList = rows.map((r) => ({
+          playerId: r.player_id,
+          name: checkNicknameAllowed(r.nickname).ok ? checkNicknameAllowed(r.nickname).value : 'ゲスト',
+          score: Number(r.best_score) || 0,
+          reached: Number(r.reached) || 1,
+          date: r.updated_date || '12/9'
+        }));
+        saveCachedRanking(rankingList);
+        rankingNotice = '🌍 世界ランキング（各プレイヤーの最高得点）';
+      } catch (err) {
+        console.log('世界ランキング取得エラー:', err);
+        rankingNotice = '※ 通信エラーのため前回の記録を表示中';
+      } finally {
+        isLoadingRanking = false;
       }
     }
 
-    function recordScoreToRanking(finalScore, reachedCount) {
-      if (currentRunRecordId !== null) return;
+    async function upsertMyBestToWorld(bestScoreVal, reachedVal, nameVal) {
+      if (!isSupabaseConfigured()) {
+        // 未設定でも画面上で自己ベストランキングが見えるよう仮反映
+        const existingIdx = rankingList.findIndex((item) => item.playerId === playerId);
+        const now = new Date();
+        const dateStr = `${now.getMonth() + 1}/${now.getDate()}`;
+        const entry = {
+          playerId,
+          name: nameVal,
+          score: bestScoreVal,
+          reached: reachedVal,
+          date: dateStr
+        };
+        if (existingIdx >= 0) {
+          rankingList[existingIdx] = entry;
+        } else {
+          rankingList.push(entry);
+        }
+        rankingList.sort((a, b) => b.score - a.score);
+        rankingList = rankingList.slice(0, MAX_RANKING_COUNT);
+        saveCachedRanking(rankingList);
+        return;
+      }
 
       const now = new Date();
       const dateStr = `${now.getMonth() + 1}/${now.getDate()}`;
-      const recordId = `run_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-      currentRunRecordId = recordId;
 
-      rankingList.push({
-        id: recordId,
-        name: currentNickname || 'ゲスト',
-        score: finalScore,
-        reached: reachedCount,
-        date: dateStr,
-        ts: Date.now()
-      });
+      try {
+        const url = `${SUPABASE_URL}/rest/v1/${WORLD_RANKING_TABLE}?on_conflict=player_id`;
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: {
+            'apikey': SUPABASE_ANON_KEY,
+            'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
+            'Content-Type': 'application/json',
+            'Prefer': 'resolution=merge-duplicates,return=minimal'
+          },
+          body: JSON.stringify([{
+            player_id: playerId,
+            nickname: nameVal,
+            best_score: bestScoreVal,
+            reached: reachedVal,
+            updated_date: dateStr,
+            updated_at: new Date().toISOString()
+          }])
+        });
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+        await fetchWorldRanking();
+      } catch (err) {
+        console.log('世界ランキング更新エラー:', err);
+        rankingNotice = '※ ランキング送信に失敗しました';
+      }
+    }
 
-      rankingList.sort((a, b) => {
-        if (b.score !== a.score) return b.score - a.score;
-        return b.ts - a.ts;
-      });
+    async function submitRunResult(finalScore, reachedCount) {
+      if (finalScore > personalBestScore) {
+        savePersonalBestToStorage(finalScore, reachedCount);
+        await upsertMyBestToWorld(finalScore, reachedCount, currentNickname);
+      } else {
+        await fetchWorldRanking();
+      }
+    }
 
-      rankingList = rankingList.slice(0, MAX_RANKING_COUNT);
-      saveRankingToStorage(rankingList);
+    async function saveNickname(rawName) {
+      const check = checkNicknameAllowed(rawName);
+      if (!check.ok) {
+        nicknameStatus.style.color = '#ff6b6b';
+        nicknameStatus.textContent = check.reason;
+        return;
+      }
+
+      const cleanName = check.value;
+      currentNickname = cleanName;
+      nicknameInput.value = cleanName;
+      try {
+        localStorage.setItem(NICKNAME_STORAGE_KEY, cleanName);
+      } catch (e) {}
+
+      nicknameStatus.style.color = '#48ef80';
+      nicknameStatus.textContent = `「${cleanName}」で保存中...`;
+
+      if (personalBestScore > 0) {
+        await upsertMyBestToWorld(personalBestScore, personalBestReached, cleanName);
+      } else {
+        await fetchWorldRanking();
+      }
+
+      nicknameStatus.style.color = '#ffd700';
+      nicknameStatus.textContent = `「${cleanName}」で保存済み`;
     }
 
     function getBestScore() {
-      const topSaved = rankingList.length > 0 ? rankingList[0].score : 0;
-      return Math.max(score, topSaved);
+      const topWorld = rankingList.length > 0 ? rankingList[0].score : 0;
+      return Math.max(score, personalBestScore, topWorld);
     }
 
-    // 5.5 隠しコマンド入力システム（スコア＆ランキングリセット）
-    // コマンド1: ↑ ↑ ↓ ↓ ← → ← → B A
-    // コマンド2: R E S E T
-    // スマホ用: 画面左上（x < 120, y < 120）を7連続タップ
+    // =========================================================================
+    // 7. 隠しコマンド入力システム（自分のローカル記録＆自己ベスト管理をリセット）
+    // =========================================================================
     const KONAMI_SEQ = ['ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowLeft', 'ArrowRight', 'b', 'a'];
     const RESET_WORD_SEQ = ['r', 'e', 's', 'e', 't'];
     let keyHistory = [];
@@ -352,7 +534,7 @@
       const alpha = Math.min(1, systemBannerTimer / 25);
       ctx.globalAlpha = alpha;
 
-      const boxW = 460;
+      const boxW = 480;
       const boxH = 44;
       const boxX = (canvas.width - boxW) / 2;
       const boxY = 64;
@@ -364,7 +546,7 @@
       ctx.strokeRect(boxX, boxY, boxW, boxH);
 
       ctx.fillStyle = '#38bdf8';
-      ctx.font = `bold 17px ${GAME_FONT}`;
+      ctx.font = `bold 16px ${GAME_FONT}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(systemBannerText, canvas.width / 2, boxY + boxH / 2);
@@ -372,17 +554,16 @@
     }
 
     function executeScoreResetByCommand() {
-      const ok = window.confirm('【隠しコマンド発動】\nランキングとハイスコアをリセットしますか？');
+      const ok = window.confirm('【隠しコマンド発動】\n自分の端末の自己ベスト記録・表示キャッシュをリセットしますか？\n（他プレイヤーの世界記録は保護されます）');
       if (!ok) {
         showSystemBanner('リセットをキャンセルしました', 110);
         return;
       }
 
-      rankingList = [];
       score = 0;
-      currentRunRecordId = null;
+      savePersonalBestToStorage(0, 1);
       try {
-        localStorage.removeItem(RANKING_STORAGE_KEY);
+        localStorage.removeItem(RANKING_CACHE_KEY);
       } catch (e) {}
 
       const resetNameToo = window.confirm('保存されているニックネームも「ゲスト」に戻しますか？');
@@ -395,7 +576,8 @@
         } catch (e) {}
       }
 
-      showSystemBanner('★ ランキング・スコアをリセットしました！ ★', 200);
+      fetchWorldRanking();
+      showSystemBanner('★ 自分の自己ベスト記録をリセットしました！ ★', 200);
     }
 
     function checkCommandKey(rawKey) {
@@ -448,6 +630,7 @@
       nicknameOverlay.style.display = shouldShow ? 'flex' : 'none';
       if (shouldShow) {
         nicknameInput.value = currentNickname;
+        nicknameStatus.style.color = '#ffd700';
         nicknameStatus.textContent = '';
       }
     }
@@ -470,7 +653,7 @@
       e.stopPropagation();
     });
 
-    // 6. 導入セリフ管理
+    // 8. 導入セリフ管理
     const dialogues = [
       { speaker: '主人公', text: 'うっ……オナラが出そう…ヤバい……！' },
       { speaker: '主人公', text: 'よりによって授業中だなんて、バレたら終わりだぞ……！' },
@@ -575,7 +758,7 @@
       ctx.fillText(line, x, currentY);
     }
 
-    // 7. ゲームオーバー＆クラスメイトランダム発言＋ランキング表示
+    // 9. ゲームオーバー＆クラスメイトランダム発言＋世界ランキング表示
     const classmateLines = [
       { name: 'さくら（隣の好きな子）', role: 'crush', text: 'クサっ！！ なにやってんの！？' },
       { name: 'さくら（隣の好きな子）', role: 'crush', text: '最低……！ もう話しかけないで！' },
@@ -647,8 +830,8 @@
       playPhase = 'GAME_OVER';
       barState = 'IDLE';
 
-      recordScoreToRanking(score, attemptCount);
       syncNicknameOverlayVisibility();
+      submitRunResult(score, attemptCount);
 
       roomBgm.pause();
       roomBgm.currentTime = 0;
@@ -680,8 +863,9 @@
     }
 
     function restartFromGameOver() {
-      if (nicknameInput.value.trim() && nicknameInput.value.trim() !== currentNickname) {
-        saveNickname(nicknameInput.value);
+      const check = checkNicknameAllowed(nicknameInput.value);
+      if (check.ok && check.value !== currentNickname) {
+        saveNickname(check.value);
       }
       roomBgm.loop = true;
       roomBgm.currentTime = 0;
@@ -736,41 +920,49 @@
 
       ctx.textAlign = 'center';
       ctx.fillStyle = '#ff4d4d';
-      ctx.font = `bold 38px ${GAME_FONT}`;
-      ctx.fillText('GAME OVER', canvas.width / 2, 42);
+      ctx.font = `bold 36px ${GAME_FONT}`;
+      ctx.fillText('GAME OVER', canvas.width / 2, 38);
 
       ctx.fillStyle = '#ffd700';
-      ctx.font = `bold 18px ${GAME_FONT}`;
-      ctx.fillText(`${currentNickname} のスコア：${score}点（${attemptCount}回目で5ミス）`, canvas.width / 2, 70);
+      ctx.font = `bold 16px ${GAME_FONT}`;
+      ctx.fillText(
+        `${currentNickname}：今回 ${score}点 / 自己ベスト ${personalBestScore}点`,
+        canvas.width / 2,
+        64
+      );
 
-      const rankW = 390;
-      const rankH = 188;
+      const rankW = 410;
+      const rankH = 186;
       const rankX = (canvas.width - rankW) / 2;
-      const rankY = 82;
+      const rankY = 76;
 
-      ctx.fillStyle = 'rgba(10, 10, 18, 0.9)';
+      ctx.fillStyle = 'rgba(10, 10, 18, 0.92)';
       ctx.fillRect(rankX, rankY, rankW, rankH);
       ctx.strokeStyle = '#ffd700';
       ctx.lineWidth = 2.5;
       ctx.strokeRect(rankX, rankY, rankW, rankH);
 
       ctx.fillStyle = '#ffd700';
-      ctx.font = `bold 17px ${GAME_FONT}`;
-      ctx.fillText('🏆 すかしスコア ランキング（TOP 5）', canvas.width / 2, rankY + 23);
+      ctx.font = `bold 15px ${GAME_FONT}`;
+      ctx.fillText(
+        isLoadingRanking ? '🌍 世界ランキング更新中...' : (rankingNotice || '🌍 世界ランキング（各人の最高得点）'),
+        canvas.width / 2,
+        rankY + 21
+      );
 
       if (rankingList.length === 0) {
         ctx.fillStyle = '#ccc';
-        ctx.font = `15px ${GAME_FONT}`;
-        ctx.fillText('まだ記録がありません', canvas.width / 2, rankY + 105);
+        ctx.font = `14px ${GAME_FONT}`;
+        ctx.fillText('まだ世界の記録がありません', canvas.width / 2, rankY + 102);
       } else {
         for (let i = 0; i < rankingList.length; i++) {
           const item = rankingList[i];
-          const rowY = rankY + 49 + i * 26;
+          const rowY = rankY + 46 + i * 26;
           const medal = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `${i + 1}.`;
-          const isCurrent = currentRunRecordId && item.id === currentRunRecordId;
+          const isMe = item.playerId === playerId;
 
-          ctx.fillStyle = isCurrent ? '#48ef80' : '#fff';
-          ctx.font = isCurrent ? `bold 15px ${GAME_FONT}` : `14px ${GAME_FONT}`;
+          ctx.fillStyle = isMe ? '#48ef80' : '#fff';
+          ctx.font = isMe ? `bold 14px ${GAME_FONT}` : `14px ${GAME_FONT}`;
           ctx.textAlign = 'left';
           ctx.fillText(`${medal} ${item.name}：${item.score}点`, rankX + 18, rowY);
 
@@ -782,7 +974,7 @@
       }
 
       const boxMarginX = 24;
-      const boxHeight = 126;
+      const boxHeight = 122;
       const boxY = canvas.height - boxHeight - 14;
       const boxW = canvas.width - boxMarginX * 2;
 
@@ -799,21 +991,21 @@
       ctx.textAlign = 'left';
       ctx.fillStyle = isCrushSpeaker ? '#ff7eb6' : '#fb923c';
       ctx.font = `bold 18px ${GAME_FONT}`;
-      ctx.fillText(speaker, boxMarginX + 24, boxY + 30);
+      ctx.fillText(speaker, boxMarginX + 24, boxY + 28);
 
       ctx.fillStyle = '#fff';
-      ctx.font = `bold 21px ${GAME_FONT}`;
-      drawWrappedText(lineText, boxMarginX + 24, boxY + 64, boxW - 48, 28);
+      ctx.font = `bold 20px ${GAME_FONT}`;
+      drawWrappedText(lineText, boxMarginX + 24, boxY + 60, boxW - 48, 26);
 
       ctx.fillStyle = '#ffd166';
-      ctx.font = `14px ${GAME_FONT}`;
+      ctx.font = `13px ${GAME_FONT}`;
       ctx.textAlign = 'right';
-      ctx.fillText('ランキング外をタップ / SPACE で再挑戦', boxMarginX + boxW - 24, boxY + boxHeight - 12);
+      ctx.fillText('入力欄外をタップ / SPACE で再挑戦', boxMarginX + boxW - 24, boxY + boxHeight - 11);
 
       ctx.restore();
     }
 
-    // 8. すかしメインゲーム（無限・30回以降は過去パターンのランダム抽選）
+    // 10. すかしメインゲーム（無限・30回以降は過去パターンのランダム抽選）
     const rail = {
       x: 60,
       y: canvas.height - 135,
@@ -1054,7 +1246,6 @@
       missCount = 0;
       shrinkStepInZone = 0;
       currentTargetW = rail.baseTargetW;
-      currentRunRecordId = null;
       clearStamp();
       setupAttempt(1);
     }
@@ -1267,7 +1458,7 @@
       drawStamp();
     }
 
-    // 9. 音声＆入力イベント
+    // 11. 音声＆入力イベント
     function ensureTitleBgmLoop() {
       if (gameState !== 'START') return;
       titleBgm.loop = true;
@@ -1277,6 +1468,7 @@
     }
 
     ensureTitleBgmLoop();
+    fetchWorldRanking();
 
     function unlockAudioOnFirstGesture() {
       if (gameState === 'START') {
@@ -1299,7 +1491,6 @@
 
       const pt = getCanvasPoint(clientX, clientY);
 
-      // 画面左上7連打コマンドの判定（スマホ用）
       if (checkCornerSecretTap(pt)) {
         return;
       }
@@ -1340,7 +1531,6 @@
     window.addEventListener('keydown', (e) => {
       if (document.activeElement === nicknameInput) return;
 
-      // どの画面でも隠しコマンド入力を受け付ける
       checkCommandKey(e.key);
 
       if (gameState !== 'PLAYING' || fadePhase !== 'NONE') return;
